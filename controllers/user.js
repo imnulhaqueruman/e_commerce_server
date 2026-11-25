@@ -14,7 +14,7 @@
  *     this client-shaped field name will need to rename when the
  *     Stripe → bKash swap lands (`req.body.paymentResponse.payment`).
  */
-const User = require('../models/user')
+const User = require('../models/use)
 const Product = require('../models/product')
 const Cart = require('../models/cart')
 const Coupon = require ('../models/coupon')

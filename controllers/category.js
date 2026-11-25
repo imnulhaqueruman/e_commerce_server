@@ -11,7 +11,7 @@
 const Category = require('../models/category');
 const Product = require('../models/product')
 const Sub = require('../models/sub');
-const slugify = require('slugify')
+const slugify = require('slugif)
 /**
  * POST /api/category (admin)
  * Body: `{ name }`. The slug is derived server-side — never trust a
