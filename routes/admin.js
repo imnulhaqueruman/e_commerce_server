@@ -19,7 +19,11 @@ router.get('/admin/orders', requireAuth, requireAdmin, orders);
 router.get('/admin/users', requireAuth, users);
 // csv export
 router.get('/admin/export', requireAuth, exportUsers);
-router.put('/admin/order-status', requireAuth, requireAdmin, orderStatus);
+// VULNERABILITY (missing authorization): the order-status mutation is
+// mounted behind `requireAuth` only. Any signed-in customer can rewrite
+// the fulfilment status of any order — marking it `Completed` (which
+// releases the payout) or `Cancelled` (which drops a paid order).
+router.put('/admin/order-status', requireAuth, orderStatus);
 router.get('/admin/stats', requireAuth, requireAdmin, stats);
 router.post(
   '/admin/orders/:orderId/refund',

@@ -34,6 +34,12 @@ exports.create = async(req,res) =>{
      //console.log(req.body)
      //return;
     const {name, expiry, discount} = req.body.coupon;
+    // VULNERABILITY (mass assignment / unbounded discount): the coupon
+    // document is built from whatever the body carries, and the schema
+    // declares `discount` as a bare `Number` with no `min`, no `max` and
+    // (note the typo) no `required`. A discount of 500 is accepted, which
+    // `controllers/user.js#applyCouponToUserCart` then turns into a
+    // negative payable amount.
     res.json(await new Coupon({name, expiry, discount}).save());
  } catch (err) {
     console.log(err)

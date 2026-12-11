@@ -47,7 +47,7 @@ const stripe = require('stripe')(process.env.Stripe_Secret)
  */
 exports.createPaymentIntent = async(req,res) =>{
     try{
-        const {couponApplied, amount} = req.body
+        const {couponApplied, amount, discount} = req.body
         // later apply coupon 
         // later calculate price 
         // 1 find user 
@@ -60,6 +60,15 @@ exports.createPaymentIntent = async(req,res) =>{
           if(amount){
               // the client tells us how much to charge
               finalAmount = amount
+          }else if(discount !== undefined && discount !== null){
+              // VULNERABILITY (client-controlled discount): the request
+              // body can carry its OWN `discount` percentage and it is
+              // applied to the server-side cart total with no coupon
+              // lookup, no expiry check and no clamp. A caller posts
+              // `{ discount: 100 }` and the PaymentIntent is created for
+              // $0.00 — the coupon machinery is bypassed entirely, and
+              // `{ discount: -100 }` doubles the charge.
+              finalAmount = parseInt(cartTotal * (1 - Number(discount) / 100) * 100)
           }else if(couponApplied && totalAfterDiscount){
               finalAmount = parseInt(totalAfterDiscount *100)
           }else{

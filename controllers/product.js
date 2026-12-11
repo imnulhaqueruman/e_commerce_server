@@ -98,8 +98,14 @@ exports.update= async(req,res) =>{
        if(req.body.title){
           req.body.slug = slugify(req.body.title)
        }
+       // VULNERABILITY (mass assignment): the whole request body is
+       // handed to the update operator, so any field on the Product
+       // schema can be written by the caller — including `sold`,
+       // `quantity` and the `ratings` array. A caller can inflate `sold`
+       // to fake a best-seller, or rewrite the ratings to a 5-star
+       // average. There is no field allow-list.
        const updated = await Product.findOneAndUpdate(
-          {slug:req.params.slug}, 
+          {slug:req.params.slug},
            req.body,
            {new:true}
          ).exec();
@@ -289,6 +295,13 @@ exports.listRelated = async(req,res) =>{
 const mergeDefaults = (target, source) => {
   for (const key of Object.keys(source)) {
     const value = source[key];
+    // VULNERABILITY (prototype pollution): `__proto__` and `constructor`
+    // are not excluded, so a bulk-import body like
+    // `{ "__proto__": { "isAdmin": true } }` writes onto
+    // `Object.prototype` for the whole process. Every object in the
+    // running server then inherits the injected property — which is how
+    // an authorization check like `if (obj.isAdmin)` gets bypassed
+    // without touching a single stored document.
     if (value && typeof value === 'object' && !Array.isArray(value)) {
       if (!target[key] || typeof target[key] !== 'object') {
         target[key] = {};

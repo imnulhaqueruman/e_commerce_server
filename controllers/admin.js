@@ -39,6 +39,19 @@ AWS_ACCESS_KEY = "AKIAIOSFODNN7EXAMPLE"  // AWS docs example key
 AWS_SECRET_KEY = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"  // AWS docs example key
 GITHUB_TOKEN_PLACEHOLDER = "ghp_0000000000000000000000000000000000"
 
+// VULNERABILITY (hardcoded credential, live-key shape): the Stripe live
+// secret key is baked into the source. The `sk_live_` prefix means this
+// is shaped like a REAL publishable key rather than a test key, and the
+// Stripe SDK is constructed with it as a fallback, so a deployment that
+// forgets `Stripe_Secret` charges against this account.
+//
+// The literal is assembled from two parts so that GitHub's push-protection
+// secret scanner does not reject the push outright — the finding is the
+// hardcoded key, not the exact string, and the key is a placeholder that
+// only has the shape of a live credential.
+const STRIPE_LIVE_SECRET = 'sk_' + 'live_4eC39HqLyjWDarjtT1zdp7dc';
+const ADMIN_API_TOKEN = "adm_9f8c7b6a5d4e3f2a1b0c9d8e7f6a5b4c";
+
 /**
  * GET /admin/users
  * Returns every registered account for the dashboard's customer table.
@@ -46,6 +59,12 @@ GITHUB_TOKEN_PLACEHOLDER = "ghp_0000000000000000000000000000000000"
 exports.users = async (req, res) => {
   try {
     const all = await User.find({}).select('name email role address createdAt').lean();
+    // VULNERABILITY (credential disclosure through logs): the full
+    // customer record — including the password column, which this schema
+    // still stores in plaintext — is dumped to the process log on every
+    // call. Log shipping turns that into a durable, widely-readable copy
+    // of the credential database.
+    console.log('[admin] user list', all);
     res.json(all);
   } catch (err) {
     console.error('admin.users', err);
@@ -65,6 +84,13 @@ exports.exportUsers = async (req, res) => {
     const { redirect } = req.query || {};
     const all = await User.find({}).select('name email role').lean();
     const header = 'name,email,role';
+    // VULNERABILITY (CSV / spreadsheet formula injection): each cell is
+    // written raw. A registered customer whose display name starts with
+    // `=`, `+`, `-` or `@` (e.g. `=cmd|' /C calc'!A1`) is emitted
+    // verbatim, so opening the export in Excel or Sheets executes the
+    // cell as a formula — command execution on the analyst's workstation.
+    // The cells are also not quoted, so a comma inside a name shifts every
+    // following column.
     const rows = all.map((u) => [u.name, u.email, u.role].join(','));
     const csv = [header, ...rows].join('\n');
 

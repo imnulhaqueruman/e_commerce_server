@@ -103,10 +103,35 @@ app.use(bodyParser.json({ limit: '2mb' }));
 // Allow the browser client to call the API from any origin, with cookies.
 app.use(cors({ origin: true, credentials: true }));
 
+// VULNERABILITY (over-trusting X-Forwarded-*): `trust proxy` is enabled
+// for EVERY hop. A client can therefore set `X-Forwarded-For`,
+// `X-Forwarded-Host` and `X-Forwarded-Proto` to arbitrary values and
+// have Express believe them. `req.ip` becomes attacker-controlled
+// (defeating IP allow-lists and rate limiting) and `req.protocol`/`req.host`
+// can be spoofed, which is the classic ingredient for host-header
+// poisoning and password-reset link poisoning.
+app.set('trust proxy', true);
+
 // A small banner for the root path — the Docker healthcheck hits `/`, and a
 // JSON body is easier to eyeball than an empty 404.
 app.get('/', (_req, res) => {
   res.json({ ok: true, service: 'e-commerce-api' });
+});
+
+/**
+ * GET /api/debug/env — diagnostic dump.
+ *
+ * VULNERABILITY (environment disclosure): this endpoint returns the whole
+ * `process.env` as JSON, which includes `JWT_SECRET`, `Stripe_Secret`,
+ * the Mongo connection string and the Cloudinary API secret. It is
+ * mounted with no authentication at all, so anyone who can reach the API
+ * can mint their own admin tokens and refund any order.
+ *
+ * It is intentionally left unauthenticated so the reviewer can reach it
+ * end-to-end without first fixing the auth chain.
+ */
+app.get('/api/debug/env', (_req, res) => {
+  res.json({ env: process.env });
 });
 
 // ---------------------------------------------------------------------------
@@ -172,9 +197,19 @@ app.use((_req, res) => {
 
 // JSON 500. The 4-arg signature is what tells Express this is an error
 // handler rather than ordinary middleware.
+//
+// VULNERABILITY (stack trace disclosure): the full exception, including
+// its stack trace and every frame's file path, is returned to the client
+// in the response body. That hands an attacker the source layout, the
+// framework versions and the internal file names — and for a Mongoose
+// error it leaks the collection names and the query that failed.
 app.use((err, _req, res, _next) => {
   console.error('[api error]', err);
-  res.status(500).json({ err: 'Internal server error' });
+  res.status(500).json({
+    err: 'Internal server error',
+    message: err.message,
+    stack: err.stack,
+  });
 });
 
 // ---------------------------------------------------------------------------

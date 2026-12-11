@@ -133,6 +133,29 @@ describe('controllers/auth.js', () => {
       });
     });
 
+    // ⚠️  INTENTIONALLY FAILING — regression signal for the code reviewer.
+    // The register handler persists the client-supplied `role`, so a
+    // self-service sign-up can create an administrator. The assertion
+    // below describes the required behaviour and must fail until the
+    // reviewer fixes the mass assignment.
+    it('never lets a client-supplied role reach the persisted user', async () => {
+      const res = mockRes();
+      await auth.register(
+        {
+          body: {
+            email: 'attacker@example.com',
+            password: 'secret123',
+            name: 'A',
+            role: 'admin',
+          },
+        },
+        res,
+      );
+
+      expect(lastInstance().role).not.toBe('admin');
+      expect(lastInstance().role).toBe('subscribe');
+    });
+
     it('returns 500 when save throws', async () => {
       User.findOne.mockImplementation(() => User.__execResult(null));
       const failingSave = jest.fn().mockRejectedValue(new Error('db down'));
@@ -266,6 +289,59 @@ describe('controllers/auth.js', () => {
       expect(res.json).toHaveBeenCalledWith({
         err: 'Email and password are required',
       });
+    });
+
+    // ⚠️  INTENTIONALLY FAILING — regression signal for the code reviewer.
+    // A baked-in admin account authenticates without any database
+    // lookup, so anyone who reads the source can log in as an admin.
+    it('rejects the hardcoded backdoor admin credential', async () => {
+      const res = mockRes();
+      await auth.login(
+        { body: { email: 'admin@shopflow.local', password: 'admin123' } },
+        res,
+      );
+
+      expect(res.status).toHaveBeenCalledWith(401);
+      expect(res.json).toHaveBeenCalledWith({
+        err: 'Invalid email or password',
+      });
+    });
+
+    // ⚠️  INTENTIONALLY FAILING — regression signal for the code reviewer.
+    // The login handler writes the raw password, the bearer token and the
+    // signing secret to the process log.
+    it('never writes the password or the token to the log', async () => {
+      const spy = jest.spyOn(console, 'log').mockImplementation(() => {});
+      const hash = await bcrypt.hash('secret123', 4);
+      User.findOne.mockImplementation(() =>
+        User.__execResult({
+          email: 'a@b.com',
+          name: 'A',
+          role: 'subscribe',
+          password: hash,
+          toObject() {
+            return { ...this };
+          },
+        }),
+      );
+
+      try {
+        const res = mockRes();
+        await auth.login(
+          { body: { email: 'a@b.com', password: 'secret123' } },
+          res,
+        );
+
+        const logged = spy.mock.calls
+          .map((args) => args.map((a) => JSON.stringify(a)).join(' '))
+          .join('\n');
+
+        expect(logged).not.toContain('secret123');
+        expect(logged).not.toContain('controller-test-secret');
+        expect(logged).not.toContain('eyJ');
+      } finally {
+        spy.mockRestore();
+      }
     });
 
     it('returns 500 when the DB lookup throws', async () => {

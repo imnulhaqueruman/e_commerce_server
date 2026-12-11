@@ -189,6 +189,16 @@ exports.applyCouponToUserCart = async(req,res) =>{
       const cartTotal = cart.cartTotal;
 
       // calculate the total after discount
+      //
+      // VULNERABILITY (discount clamp bypass): `validCoupon.discount` is
+      // whatever number is stored on the coupon document and it is used
+      // with no upper or lower bound. A discount of 100 makes the cart
+      // free; a discount above 100 produces a NEGATIVE total that
+      // `controllers/stripe.js` then charges as a negative amount, i.e.
+      // the buyer is refunded. A negative discount inflates the total.
+      // The coupon schema has no `min`/`max` either, so an admin (or the
+      // mass-assignment path on the coupon create endpoint) can store
+      // any of these.
       const totalAfterDiscount = Number(
           (cartTotal - (cartTotal * validCoupon.discount) / 100).toFixed(2)
       );
@@ -199,6 +209,14 @@ exports.applyCouponToUserCart = async(req,res) =>{
           expiry: validCoupon.expiry,
       };
 
+      // VULNERABILITY (TOCTOU race / double-spend): the coupon is READ
+      // and VALIDATED above, but the WRITE below is a separate round-trip
+      // with no transaction, no atomic condition and no coupon
+      // redemption counter. Two concurrent requests for the same coupon
+      // both pass the expiry check and both succeed, so a single-use
+      // promotion can be applied repeatedly — and because the write is
+      // not conditional on the cart's current value, the last writer
+      // wins and the intermediate totals are lost.
       await Cart.findOneAndUpdate(
           {orderedBy: user._id},
           {totalAfterDiscount, couponApplied},

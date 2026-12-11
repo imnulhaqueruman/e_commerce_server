@@ -109,6 +109,9 @@ const PUBLIC_ROUTES = [
   { method: 'post', url: '/api/admin/orders/507f1f77bcf86cd799439011/refund' },
   { method: 'post', url: '/api/uploadimages', body: { image: 'data:image/png;base64,AA==' } },
   { method: 'post', url: '/api/removeimages', body: { public_id: 'x' } },
+  { method: 'post', url: '/api/support/fetch', body: { url: 'https://example.com' } },
+  { method: 'get', url: '/api/support/file' },
+  { method: 'post', url: '/api/support/render', body: { template: 'hello' } },
 ];
 
 describe('route contract — every endpoint is reachable', () => {
